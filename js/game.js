@@ -1,4 +1,5 @@
 import {ITEMS,CATS} from './data.js';
+import {ico} from './icons.js';
 // Atsitiktinumas su sėkla (mulberry32) – paruošta multiplayer sinchronizacijai
 let seed=Date.now();
 export const setSeed=s=>seed=s;
@@ -12,10 +13,10 @@ export const colInfo=(items,ch)=>CATS.map(c=>{const l=items.filter(i=>i.c===c),n
  return{c,n,pct:MULT(n)*k,bonus:Math.round(total(l)*MULT(n)*k),next:n>=4?null:MULT(n+1)*k}});
 export const worth=(items,ch)=>Math.round(colInfo(items,ch).reduce((t,x)=>t+total(items.filter(i=>i.c===x.c))+x.bonus,0));
 export function hint(b,lv){
- if(lv==1){const m={};b.items.forEach(i=>m[i.c]=(m[i.c]||0)+1);const top=Object.entries(m).sort((x,y)=>y[1]-x[1])[0][0];return`Girdėti ${top.toLowerCase()} garsai... Iš viso daiktų: ${b.items.length}.`}
+ if(lv==1){const m={};b.items.forEach(i=>m[i.c]=(m[i.c]||0)+1);const top=Object.entries(m).sort((x,y)=>y[1]-x[1])[0][0];return`Atrodo, daugiausia daiktų iš kategorijos „${top}“. Iš viso daiktų: ${b.items.length}.`}
  if(b.h2==null){const t=total(b.items);b.h2=[Math.round(t*(.8+R()*.1)),Math.round(t*(1.1+R()*.15))]}
  if(lv==2)return`Bendra vertė tarp ${b.h2[0]} ir ${b.h2[1]} €.`;
- const best=[...b.items].sort((x,y)=>y.v-x.v)[0];return`Brangiausias daiktas: ${best.e} ${best.n} (${best.r}).`}
+ const best=[...b.items].sort((x,y)=>y.v-x.v)[0];return`Brangiausias daiktas: ${ico(best.i)} ${best.n} (${best.r}).`}
 export const HCOST=[0,0,40,80];
 // Botų vertinimas: įvertis su triukšmu pagal sunkumą, riba pagal asmenybę
 export const botEst=(b,d)=>total(b.items)*(1+(R()*2-1)*[0,.35,.2,.08][d]);
