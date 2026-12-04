@@ -21,7 +21,7 @@ function menu(){
  app.innerHTML=`<h1>${ico('backpack','lg')} Kuprinių aukcionas</h1><div class=card>
  <label>Vardas <input id=nm placeholder="Tavo vardas"></label>
  <div class=chars>${CHARS.map((c,i)=>`<label class=char><input type=radio name=ch value=${c.id} ${i?'':'checked'}><b>${ico(c.ic)} ${c.name}</b><small>${c.desc}</small></label>`).join('')}</div>
- <div class=row><div><button id=mk>Sukurti kambarį</button></div><div><label>Kambario kodas<input id=cd2 maxlength=4 size=6 style="text-transform:uppercase"></label><button id=jn class=alt>Prisijungti</button></div></div><div id=er class=bad></div></div>`;
+ <div class=row><div><button id=mk>Sukurti kambarį</button></div><div><label>Kambario kodas<input id=cd2 maxlength=4 size=6 style="text-transform:uppercase"></label><button id=jn class=alt>Prisijungti</button></div></div><div id=er class=bad></div></div>${rulesCard()}`;
  const info=()=>({name:$('#nm').value.trim()||'Žaidėjas',ch:document.querySelector('[name=ch]:checked').value});
  $('#mk').onclick=()=>enter(info(),true);
  $('#jn').onclick=()=>{const c=$('#cd2').value.trim().toUpperCase();c.length===4?enter(info(),false,c):$('#er').textContent='Įvesk 4 raidžių kambario kodą.'}}
@@ -104,8 +104,9 @@ function market(){ // daug pasiūlytos kategorijos pinga, reta – brangsta; pli
  const avg=CATS.reduce((t,c)=>t+(S.sup[c]||0),0)/CATS.length,old={...S.mk},x=G.pick(CATS),shock=G.pick([-.2,-.15,.15,.2,.25]);
  CATS.forEach(c=>{let d=Math.max(-.3,Math.min(.3,(avg-(S.sup[c]||0))*.06));if(c===x)d+=shock;
   S.mk[c]=Math.round(Math.max(.6,Math.min(1.6,S.mk[c]*(1+d)))*100)/100;S.chg[c]=S.mk[c]/old[c]-1});
- const most=CATS.slice().sort((a,b)=>(S.sup[b]||0)-(S.sup[a]||0))[0];
- S.evt={after:S.round,txt:`Rinkos pokytis po ${S.round} raundo: daugiausia pasiūlyta kategorijos „${most}“ (kaina krenta), o „${x}“ ${shock>0?'paklausa išaugo':'paklausa nukrito'}.`};
+ const why=c=>{const r=[],d=(S.sup[c]||0)-avg;if(d>=1)r.push('per daug pasiūlos');else if(d<=-1)r.push('pasiūlos trūksta');if(c===x)r.push(shock>0?'paklausa išaugo':'paklausa nukrito (mada pasikeitė)');return r.join(' + ')};
+ const parts=CATS.filter(c=>Math.abs(S.chg[c])>=.03).sort((a,b)=>Math.abs(S.chg[b])-Math.abs(S.chg[a])).slice(0,4).map(c=>`${c}: ${why(c)||'nedideli svyravimai'}, kaina ${S.chg[c]>0?'+':'−'}${Math.round(Math.abs(S.chg[c])*100)}%`);
+ S.evt={after:S.round,txt:`Rinkos pokytis po ${S.round} raundo. ${parts.length?parts.join('. ')+'.':'Kainos beveik nepasikeitė.'}`};
  log(`${ico('coins')} ${S.evt.txt}`);S.sup={}}
 function startTrade(){
  S.phase='trade';S.offers=[];S.ready=[];S.tl=90;TLEND=Date.now()+90000;S.rev=null;log(`${ico('handshake')} Aukcionai baigti. Prekyba!`);
@@ -143,13 +144,22 @@ function colPanel(p){
  <hr><b>Visa daiktų vertė: ${e(G.worth(p.items,p.ch,S.mk))}</b></div>`}
 const opt=(l,cur)=>l.map(([v,t])=>`<option value=${v} ${v==cur?'selected':''}>${t}`).join('');
 
+const rulesCard=()=>`<details class=card open><summary><b>${ico('lightbulb')} Žaidimo taisyklės</b></summary><ul>
+ <li><b>Tikslas:</b> žaidimo pabaigoje turėti kuo daugiau <b>pinigų + daiktų vertės</b>.</li>
+ <li><b>Kuprinės:</b> kiekviename raunde aukcionuojama viena kuprinė su 2–4 daiktais, kurių nematai. Pirma užuomina nemokama, kitas (40 € ir 80 €) gali nusipirkti aukciono metu.</li>
+ <li><b>Angliškas aukcionas:</b> kainą keli mygtukais ar savo suma. Po kiekvieno pasiūlymo yra trumpas atšaldymas. Laimi paskutinis aukščiausias pasiūlymas, kai pasibaigia laikas. Permokėjus kuprinės turinio vertė gali būti mažesnė už kainą (nugalėtojo prakeiksmas).</li>
+ <li><b>Uždaras aukcionas</b> (kas 5-as raundas): kiekvienas slaptai pateikia vieną pasiūlymą. Laimi didžiausias, bet moka <b>antrą pagal dydį</b> kainą.</li>
+ <li><b>Kolekcijos:</b> tos pačios kategorijos daiktai kartu brangsta: 2 vnt. +15%, 3 vnt. +40%, 4 ir daugiau +80%.</li>
+ <li><b>Rinka:</b> kas 3 raundus kainos persiskaičiuoja. Kategorijos, kurių aukcionuota daug, pinga, o retesnės brangsta, be to, vienai kategorijai atsitiktinai pasikeičia paklausa. Tai keičia galutinę daiktų vertę.</li>
+ <li><b>Prekyba:</b> po paskutinio raundo 90 s gali keistis daiktais ir pinigais su kitais žaidėjais ir botais.</li>
+ <li><b>Veikėjai:</b> kiekvienas turi savo pranašumą (žr. kortelę). Kitų žaidėjų tikslių pinigų nematai, tik „mažai / vidutiniškai / daug".</li></ul></details>`;
 function lobbyView(){const c=S.cfg;
  app.innerHTML=`<h1>${ico('backpack','lg')} Kuprinių aukcionas</h1><div class=card><div>Kambario kodas</div><div class=big>${S.code}</div><small>Kiti žaidėjai prisijungdami įveda šį kodą.</small>
  <table>${S.players.map(p=>`<tr><td>${chI(p.ch)} ${p.name}${p.id===MY?' (tu)':''}`).join('')}</table></div>
  ${HOST?`<div class=card><div class=row><label>Botai (iš viso iki 8 žaidėjų)<input id=nb type=number min=0 max=7 value=${c.bots}></label>
  <label>Botų sunkumas<select id=df>${opt([[1,'Lengvas'],[2,'Vidutinis'],[3,'Sunkus']],c.diff)}</select></label>
  <label>Raundai<select id=rd>${opt([5,8,12,15,20].map(x=>[x,x]),c.rounds)}</select></label>
- <label>Pradinis biudžetas<input id=bg type=number value=${c.bg} step=100 min=300></label></div><button id=go>Pradėti žaidimą</button></div>`:'<div class=card>Laukiama, kol šeimininkas pradės žaidimą…</div>'}`;
+ <label>Pradinis biudžetas<input id=bg type=number value=${c.bg} step=100 min=300></label></div><button id=go>Pradėti žaidimą</button></div>`:'<div class=card>Laukiama, kol šeimininkas pradės žaidimą…</div>'}${rulesCard()}`;
  if(HOST){const rd=()=>{S.cfg={bots:Math.max(0,Math.min(7,+$('#nb').value||0)),diff:+$('#df').value,rounds:+$('#rd').value,bg:+$('#bg').value||1000}};
   ['nb','df','rd','bg'].forEach(i=>$('#'+i).onchange=rd);$('#go').onclick=()=>{rd();startGame()}}}
 
