@@ -14,5 +14,7 @@ export const CHARS=[
 {id:'ver',name:'Verslininkas',ic:'briefcase',desc:'+10% pinigų, kai parduodi daiktą prekyboje.'},
 {id:'kol',name:'Kolekcionierius',ic:'shopping-basket',desc:'Kolekcijų bonusai +25% didesni.'},
 {id:'ban',name:'Bankininkas',ic:'landmark',desc:'5% palūkanų nuo pinigų kiekvieno raundo pabaigoje.'},
-{id:'zva',name:'Žvalgas',ic:'telescope',desc:'Mato apytikslius kitų žaidėjų pinigus (±20%).'}];
+{id:'zva',name:'Žvalgas',ic:'telescope',desc:'Mato apytikslius kitų žaidėjų pinigus (±20%).'},
+{id:'eks',name:'Ekspertas',ic:'graduation-cap',desc:'Užuominos 50% pigesnės.'},
+{id:'riz',name:'Rizikuotojas',ic:'dices',desc:'Paskolos pigesnės perpus (mokestis ir palūkanos), o limitas +50%.'}];
 export const PERS=[['Atsargus',.7],['Agresyvus',1],['Kolekcionierius',.85],['Oportunistas',.8]];

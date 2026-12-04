@@ -1,7 +1,7 @@
-import {CHARS,PERS,CATS} from './data.js';
-import * as G from './game.js';
-import {createAdapter} from './network.js';
-import {ico} from './icons.js';
+import {CHARS,PERS,CATS} from './data.js?v=7';
+import * as G from './game.js?v=7';
+import {createAdapter} from './network.js?v=7';
+import {ico} from './icons.js?v=7';
 // ARCHITEKTŪRA: šeimininkas (kambario kūrėjas) vykdo visą žaidimo logiką ir botus (hostAction, tick...).
 // Kiti žaidėjai siunčia tik veiksmus (act) ir gauna būsenos kopiją (recv). Slapta informacija (kuprinės turinys, botų įverčiai) lieka tik pas šeimininką.
 const $=s=>document.querySelector(s),app=$('#app'),e=x=>Math.round(x)+' €';
@@ -14,6 +14,10 @@ const me=()=>S.players.find(p=>p.id===MY),byId=id=>S.players.find(p=>p.id===id);
 const log=t=>{S.log.unshift(t);S.log.length=Math.min(S.log.length,40)};
 const chI=id=>ico(CHARS.find(c=>c.id===id).ic);
 const act=a=>HOST?hostAction({...a,id:MY}):net.send('action',{...a,id:MY});
+// Paskolos: limitas 60% pradinio biudžeto; mokestis iškart pridedamas prie skolos; palūkanos kas raundą. Rizikuotojas – perpus pigiau, limitas +50%.
+const LIM=p=>Math.round(S.bg*.6*(p.ch==='riz'?1.5:1)),FEE=p=>p.ch==='riz'?.05:.1,RATE=p=>p.ch==='riz'?.025:.05,LOANS=[100,250,500];
+const hc=(p,lv)=>Math.round(G.HCOST[lv]*(p.ch==='eks'?.5:1)); // Ekspertas: užuominos pigesnės
+const reserve=p=>S.phase==='auction'&&S.au?(!S.au.sealed&&S.au.leader===p.id?S.au.price:0)+(BIDS[p.id]||0):0; // pinigai, kurių negalima grąžinti, nes jau pasiūlyti
 const iname=u=>{for(const p of S.players){const i=(p.items||[]).find(x=>x.u===u);if(i)return`${ico(i.i)} ${i.n}`}return'?'};
 
 /* ================= PRISIJUNGIMAS ================= */
@@ -45,7 +49,7 @@ function pub(){return{...S,au:S.au&&{price:S.au.price,leader:S.au.leader,left:Ma
 function track(){if(S.au&&!S.au.sealed&&S.au.price!==lastPrice){lastPrice=S.au.price;lockUntil=Date.now()+700}} // atšaldymas po kiekvieno pasiūlymo
 function commit(){track();if(!pt)pt=setTimeout(()=>{pt=0;net.send('state',pub())},120);refresh()} // šeimininkas: siunčia (sujungia dažnus pakeitimus)
 function recv(st){LAST=Date.now();S=st;if(S.au)S.au.end=Date.now()+S.au.left;track();refresh()}
-const key=()=>JSON.stringify([S.phase,S.round,S.lv&&S.lv[MY],S.htxt&&S.htxt.length,S.offers,S.ready,!!S.rev,S.players.map(p=>[p.id,p.money,p.items&&p.items.length])]);
+const key=()=>JSON.stringify([S.phase,S.round,S.lv&&S.lv[MY],S.htxt&&S.htxt.length,S.offers,S.ready,!!S.rev,S.players.map(p=>[p.id,p.money,p.items&&p.items.length,p.debt])]);
 function refresh(){const k=key();if(k!==K){K=k;render()}else{logR();upd()}} // perpiešia tik pasikeitus fazei/inventoriui (kad neprarastum įvesties)
 
 /* ================= ŠEIMININKO LOGIKA ================= */
@@ -55,9 +59,11 @@ function hostAction(a){
  if(a.t==='JOIN'){if(S.phase==='lobby'&&!p&&S.players.length<8)S.players.push({id:a.id,name:a.name,ch:a.ch,bot:false});return commit()}
  if(!p||p.bot)return;
  if(a.t==='BID'&&S.phase==='auction'&&S.au&&a.expect===S.au.price&&a.add>0)bid(p,S.au.price+a.add); // expect: pasiūlymas galioja tik jei kaina nepasikeitė
- if(a.t==='HINT'&&S.phase==='auction'){const lv=S.lv[p.id]||1,c=G.HCOST[lv+1];if(lv<3&&p.money-c>=(BIDS[p.id]||0)&&p.money>=c){p.money-=c;S.lv[p.id]=lv+1;syncHints();commit()}}
+ if(a.t==='HINT'&&S.phase==='auction'){const lv=S.lv[p.id]||1,c=hc(p,lv+1);if(lv<3&&p.money-c>=(BIDS[p.id]||0)&&p.money>=c){p.money-=c;S.lv[p.id]=lv+1;syncHints();commit()}}
  if(a.t==='SBID'&&S.phase==='auction'&&S.au&&S.au.sealed&&!S.au.subm.includes(p.id)){const v=Math.floor(+a.amount);
   if(v>0&&v<=p.money){BIDS[p.id]=v;S.au.subm.push(p.id);S.au.subm.length>=S.players.filter(x=>!x.bot).length?resolveSealed():commit()}} // uždaras: pasiūlymas slaptas, kol atidaroma kuprinė
+ if(a.t==='LOAN'&&['auction','reveal','trade'].includes(S.phase))loan(p,+a.amt);
+ if(a.t==='REPAY'&&['auction','reveal','trade'].includes(S.phase))repay(p,a.all?1e9:+a.amt);
  if(a.t==='OFFER'&&S.phase==='trade')offer(p,a);
  if(a.t==='RESP'&&S.phase==='trade'){const o=S.offers.find(x=>x.id===a.oid);if(o&&o.to===p.id&&o.st==='wait'){if(a.ok)doTrade(o);else{o.st='no';log(`${p.name} atmetė ${byId(o.from).name} pasiūlymą`)}commit()}}
  if(a.t==='READY'&&S.phase==='trade'){if(!S.ready.includes(p.id))S.ready.push(p.id);S.ready.length>=S.players.filter(x=>!x.bot).length?finish():commit()}}
@@ -66,7 +72,7 @@ function startGame(){
  const hs=S.players.filter(p=>!p.bot),nb=Math.max(hs.length<2?1:0,Math.min(S.cfg.bots,8-hs.length));
  const rest=CHARS.slice().sort(()=>G.R()-.5);
  for(let i=0;i<nb;i++){const pr=G.pick(PERS);S.players.push({id:'b'+i,name:'Botas '+NAMES[i],ch:rest[i%rest.length].id,bot:true,pers:pr[0],pf:pr[1]})}
- S.players.forEach(p=>{p.money=S.cfg.bg;p.items=[];p.won=0;p.over=0});
+ S.players.forEach(p=>{p.money=S.cfg.bg;p.items=[];p.won=0;p.over=0;p.debt=0});
  S.mk={};S.sup={};S.chg={};S.evt=null;CATS.forEach(c=>S.mk[c]=1);
  Object.assign(S,{bg:S.cfg.bg,rounds:S.cfg.rounds,diff:S.cfg.diff,round:0});nextRound()}
 function syncHints(){const m=Math.max(...Object.values(S.lv));S.htxt=Array.from({length:m},(_,i)=>G.hint(BAG,i+1))}
@@ -76,7 +82,7 @@ function nextRound(){
 function startAuction(){
  const sealed=S.round%5===0;BIDS={}; // kas 5-as raundas – uždaras (antros kainos) aukcionas
  S.au={price:sealed?0:5,leader:null,end:Date.now()+(sealed?20000:12000),sealed,subm:[]};S.rev=null;lastPrice=-1;
- EST=S.players.map(p=>p.bot?G.botEst(BAG,S.diff,S.mk):0);
+ EST=S.players.map(p=>p.bot&&G.R()>.2?G.botEst(BAG,S.diff,S.mk):0); // ~20% botų kiekviename raunde nesidomi kuprine
  if(sealed)S.players.forEach((p,i)=>{if(p.bot){const v=Math.floor(Math.min(p.money,G.botCap(p,EST[i])));if(v>0)BIDS[p.id]=v}});
  S.phase='auction';
  clearInterval(timer);timer=setInterval(tick,1000);commit()}
@@ -84,8 +90,8 @@ function bid(p,amt){if(amt>p.money)return;S.au.price=amt;S.au.leader=p.id;S.au.e
 function tick(){
  if(S.au.sealed){Date.now()>=S.au.end?resolveSealed():commit();return}
  if(Date.now()>=S.au.end)return resolve();
- S.players.forEach((p,i)=>{if(!p.bot||S.au.leader===p.id||G.R()>.25)return;
-  const nx=S.au.price+G.pick([5,10,15,25]);if(nx<=Math.min(p.money,G.botCap(p,EST[i])))bid(p,nx)});
+ S.players.forEach((p,i)=>{if(!p.bot||S.au.leader===p.id||G.R()>.18)return;
+  const nx=S.au.price+G.pick([5,5,10,15]);if(nx<=Math.min(p.money,G.botCap(p,EST[i])))bid(p,nx)});
  commit()}
 function resolveSealed(){ // laimi didžiausias pasiūlymas, moka antrą pagal dydį (jei vienas – minimalią 5 €)
  const en=Object.entries(BIDS).sort((x,y)=>y[1]-x[1]);
@@ -97,7 +103,8 @@ function resolve(){clearInterval(timer);const a=S.au,t=G.total(BAG.items);
  S.rev={items:BAG.items,w:a.leader,price:a.price,bids};S.phase='reveal';S.cd=7;CDEND=Date.now()+7000;S.au=null;commit();
  timer=setInterval(()=>{S.cd=Math.max(0,Math.ceil((CDEND-Date.now())/1000));if(Date.now()>=CDEND){clearInterval(timer);roundEnd()}else commit()},1000)}
 function roundEnd(){
- S.players.forEach(p=>{if(p.ch==='ban'){const i=Math.round(p.money*.05);p.money+=i;if(!p.bot)log(`${ico('landmark')} ${p.name}: palūkanos +${i} €`)}});
+ S.players.forEach(p=>{if(p.ch==='ban'){const i=Math.round(p.money*(p.bot?.025:.05));p.money+=i;if(!p.bot)log(`${ico('landmark')} ${p.name}: palūkanos +${i} €`)}});
+S.players.forEach(p=>{if(p.debt>0){const i=Math.ceil(p.debt*RATE(p));p.debt+=i;if(!p.bot)log(`${ico('banknote')} ${p.name}: skolos palūkanos +${i} €`)}});
 if(S.round%3===0)market();
  nextRound()}
 function market(){ // daug pasiūlytos kategorijos pinga, reta – brangsta; plius atsitiktinis paklausos šokas vienai kategorijai
@@ -108,6 +115,10 @@ function market(){ // daug pasiūlytos kategorijos pinga, reta – brangsta; pli
  const parts=CATS.filter(c=>Math.abs(S.chg[c])>=.03).sort((a,b)=>Math.abs(S.chg[b])-Math.abs(S.chg[a])).slice(0,4).map(c=>`${c}: ${why(c)||'nedideli svyravimai'}, kaina ${S.chg[c]>0?'+':'−'}${Math.round(Math.abs(S.chg[c])*100)}%`);
  S.evt={after:S.round,txt:`Rinkos pokytis po ${S.round} raundo. ${parts.length?parts.join('. ')+'.':'Kainos beveik nepasikeitė.'}`};
  log(`${ico('coins')} ${S.evt.txt}`);S.sup={}}
+function loan(p,x){x=Math.floor(x);if(!LOANS.includes(x))return;const d=Math.ceil(x*(1+FEE(p)));if(p.debt+d>LIM(p))return;
+ p.money+=x;p.debt+=d;log(`${ico('banknote')} ${p.name} pasiskolino ${e(x)} (skola +${e(d)})`);commit()}
+function repay(p,x){x=Math.min(Math.floor(x),p.debt,Math.floor(p.money-reserve(p)));if(!(x>0))return;
+ p.money-=x;p.debt-=x;log(`${ico('banknote')} ${p.name} grąžino ${e(x)} skolos`);commit()}
 function startTrade(){
  S.phase='trade';S.offers=[];S.ready=[];S.tl=90;TLEND=Date.now()+90000;S.rev=null;log(`${ico('handshake')} Aukcionai baigti. Prekyba!`);
  clearInterval(timer);timer=setInterval(()=>{S.tl=Math.max(0,Math.ceil((TLEND-Date.now())/1000));Date.now()>=TLEND?finish():commit()},1000);commit()}
@@ -126,7 +137,7 @@ function doTrade(o){ // m>0: siūlytojas moka; m<0: gavėjas moka. Verslininkas 
  o.st='ok';log(`<span class=good>${ico('circle-check')} ${A.name} ir ${B.name} sudarė sandorį</span>`)}
 function finish(){
  clearInterval(timer);S.phase='end';
- S.results=S.players.map(p=>{const v=G.worth(p.items,p.ch,S.mk);return{name:p.name,money:p.money,v,n:p.items.length,won:p.won,over:Math.max(0,p.over),s:p.money+v}}).sort((a,b)=>b.s-a.s);commit()}
+ S.results=S.players.map(p=>{const v=G.worth(p.items,p.ch,S.mk);return{name:p.name,money:p.money,debt:p.debt||0,v,n:p.items.length,won:p.won,over:Math.max(0,p.over),s:p.money+v-(p.debt||0)}}).sort((a,b)=>b.s-a.s);commit()}
 
 /* ================= VAIZDAI ================= */
 function money(p){if(p.id===MY)return e(p.money);
@@ -136,6 +147,11 @@ const bagSVG=(i,open)=>{const c=['#e8603c','#2f6fb5','#2e9e5b','#a553bd'][i%4];r
 const evB=()=>S.evt&&S.evt.after>=S.round-1?`<div class=hint>${ico('coins')} ${S.evt.txt}</div>`:'';
 const mkPanel=()=>`<div class=card><b>${ico('coins')} Rinkos kainos</b><small style="display:block;opacity:.8">Kas 3 raundus kainos persiskaičiuoja pagal aukcionuotų daiktų kategorijas: daug pasiūlos – pinga, mažai – brangsta. Kitas pokytis po ${Math.ceil(Math.max(1,S.round)/3)*3} raundo. Kainos keičia galutinę daiktų vertę.</small>
  ${CATS.map(c=>{const m=S.mk[c],g=S.chg[c]||0;return`<div class=cr><span>${ico(CE[c])}</span><div>${c}<small>Pasiūla šiame cikle: ${S.sup[c]||0} d.</small></div><b class=${m>=1?'good':'bad'}>×${m.toFixed(2)}${g>.005?' ▲':g<-.005?' ▼':''}</b></div>`}).join('')}</div>`;
+function loanPanel(p){const free=LIM(p)-p.debt;
+ return`<div class=card><b>${ico('banknote')} Paskolos</b><small style="display:block;opacity:.8">Mokestis ${Math.round(FEE(p)*100)}% pridedamas prie skolos iškart, palūkanos ${Math.round(RATE(p)*1000)/10}% skolos kiekvieno raundo pabaigoje. Limitas ${e(LIM(p))}. Skola atimama iš galutinio rezultato.</small>
+ <div>Skola: <b class=${p.debt?'bad':''}>${e(p.debt)}</b> · likęs limitas ${e(Math.max(0,free))}</div>
+ <div>${LOANS.map(x=>`<button class=alt data-loan=${x} ${Math.ceil(x*(1+FEE(p)))>free?'disabled':''}>+${x} €</button>`).join('')}</div>
+ <div><button class=alt data-repay=100 ${p.debt<=0||p.money<1?'disabled':''}>Grąžinti 100 €</button><button class=alt data-repayall ${p.debt<=0||p.money<1?'disabled':''}>Grąžinti kiek galiu</button></div></div>`}
 function colPanel(p){
  const rows=G.colInfo(p.items,p.ch,S.mk);
  return`<div class=card><b>${ico('package')} Mano kolekcijos</b><small style="display:block;opacity:.8">Tos pačios kategorijos daiktai kartu brangsta: 2 vnt. +15% · 3 vnt. +40% · 4+ vnt. +80%${p.ch==='kol'?' (tau dar ×1.25)':''}</small>
@@ -152,6 +168,7 @@ const rulesCard=()=>`<details class=card open><summary><b>${ico('lightbulb')} Ž
  <li><b>Kolekcijos:</b> tos pačios kategorijos daiktai kartu brangsta: 2 vnt. +15%, 3 vnt. +40%, 4 ir daugiau +80%.</li>
  <li><b>Rinka:</b> kas 3 raundus kainos persiskaičiuoja. Kategorijos, kurių aukcionuota daug, pinga, o retesnės brangsta, be to, vienai kategorijai atsitiktinai pasikeičia paklausa. Tai keičia galutinę daiktų vertę.</li>
  <li><b>Prekyba:</b> po paskutinio raundo 90 s gali keistis daiktais ir pinigais su kitais žaidėjais ir botais.</li>
+ <li><b>Paskolos:</b> bet kada aukciono ar prekybos metu gali pasiskolinti 100 / 250 / 500 €. Iškart pridedamas 10% mokestis, o skola kas raundą auga 5%. Bendras limitas – 60% pradinio biudžeto. Skolą gali grąžinti bet kada, o likusi skola atimama iš galutinio rezultato. Botai paskolų neima.</li>
  <li><b>Veikėjai:</b> kiekvienas turi savo pranašumą (žr. kortelę). Kitų žaidėjų tikslių pinigų nematai, tik „mažai / vidutiniškai / daug".</li></ul></details>`;
 function lobbyView(){const c=S.cfg;
  app.innerHTML=`<h1>${ico('backpack','lg')} Kuprinių aukcionas</h1><div class=card><div>Kambario kodas</div><div class=big>${S.code}</div><small>Kiti žaidėjai prisijungdami įveda šį kodą.</small>
@@ -164,8 +181,8 @@ function lobbyView(){const c=S.cfg;
   ['nb','df','rd','bg'].forEach(i=>$('#'+i).onchange=rd);$('#go').onclick=()=>{rd();startGame()}}}
 
 function endView(){
- app.innerHTML=`<h1>${ico('trophy','lg')} Rezultatai</h1><div class=card><table><tr><th>#<th>Žaidėjas<th>Pinigai<th>Daiktai su bonusais<th>Laimėta kuprinių<th>Didžiausia permoka<th>Iš viso</tr>
- ${S.results.map((x,i)=>`<tr><td>${i<3?`<span style="color:${MC[i]}">${ico('medal')}</span>`:i+1}<td>${x.name}<td>${e(x.money)}<td>${e(x.v)} (${x.n} d.)<td>${x.won}<td>${e(x.over)}<td><b>${e(x.s)}</b></tr>`).join('')}</table></div>
+ app.innerHTML=`<h1>${ico('trophy','lg')} Rezultatai</h1><div class=card><table><tr><th>#<th>Žaidėjas<th>Pinigai<th>Skola<th>Daiktai su bonusais<th>Laimėta kuprinių<th>Didžiausia permoka<th>Iš viso</tr>
+ ${S.results.map((x,i)=>`<tr><td>${i<3?`<span style="color:${MC[i]}">${ico('medal')}</span>`:i+1}<td>${x.name}<td>${e(x.money)}<td>${x.debt?`<span class=bad>−${e(x.debt)}</span>`:'—'}<td>${e(x.v)} (${x.n} d.)<td>${x.won}<td>${e(x.over)}<td><b>${e(x.s)}</b></tr>`).join('')}</table></div>
  <button onclick=location.reload()>Naujas žaidimas</button>`}
 
 function render(){
@@ -176,7 +193,7 @@ function render(){
   main=`<div class=card><h2>${S.round} raundo kuprinė${S.au.sealed?' · uždaras aukcionas':''}</h2>${evB()}<div class="stage shake">${bagSVG(S.round)}<div>${S.au.sealed?`<div>Slaptas pasiūlymas. Laimi didžiausias, moka antrą pagal dydį kainą.</div><div>Pasiūlė <b id=sc>0</b> iš ${S.players.filter(x=>!x.bot).length} žmonių</div>`:'<div>Dabartinė kaina</div><div class=big id=pr></div><div>Lyderis: <b id=ld></b></div>'}</div></div>
   <div class=bar><i id=bar style="width:100%"></i></div><div>${ico('timer')} Liko <b id=tm></b> s</div>
   <div>${S.htxt.slice(0,lv).map(t=>`<div class=hint>${ico('lightbulb')} ${t}</div>`).join('')}
-  ${lv<3?`<button class=alt data-buy ${p.money<G.HCOST[lv+1]?'disabled':''}>Pirkti užuominą (${G.HCOST[lv+1]} €)</button>`:''}</div>
+  ${lv<3?`<button class=alt data-buy ${p.money<hc(p,lv+1)?'disabled':''}>Pirkti užuominą (${hc(p,lv+1)} €)</button>`:''}</div>
   ${S.au.sealed?`<div class=custom><input id=sbi type=number min=1 step=1 inputmode=numeric aria-label="Tavo slaptas pasiūlymas"><button id=sbb>Pateikti pasiūlymą</button></div><p id=sm></p></div>`:`<div>${[5,10,25,50].map(v=>`<button data-bid=${v}>+${v} €</button>`).join('')}</div>
   <div class=custom><input id=cb type=number min=1 step=1 inputmode=numeric aria-label="Kiek pridėti prie kainos"><button id=cbb>Pridėti savo sumą</button></div></div>`}`}
  if(ph==='reveal'){const r=S.rev,t=G.total(r.items),d=t-r.price,w=r.w&&byId(r.w),mine=r.w===MY;
@@ -196,14 +213,17 @@ function render(){
   <label>Pinigai (+ aš moku, − jis moka man)<input id=mn type=number value=${TS.m||0}></label>
   <div class=hint id=th>Pasirink bent vieną daiktą (savo arba jo) – vien pinigų pasiūlyti negalima.</div>
   <button id=of disabled>Siūlyti</button><button id=ed class=alt ${rdy?'disabled':''}>${rdy?'Laukiama kitų…':'Baigti prekybą'}</button></div>`}
- app.innerHTML=`<div class="card top"><span class=pill>${ph==='trade'?'Prekyba':`Raundas ${S.round}/${S.rounds}`}</span><span>${chI(p.ch)} ${p.name}</span><span>${ico('coins')} ${e(p.money)}</span></div>
- <div class=row><div class=col>${main}<div class="card log" id=log></div></div><div class=side><div class=card><b>Žaidėjai</b><table>${S.players.map(x=>`<tr><td>${chI(x.ch)} ${x.name}${x.bot?`<br><small>${x.pers}</small>`:''}<td>${x.items.length} d.<td>${money(x)}</tr>`).join('')}</table></div>${mkPanel()}${colPanel(p)}</div></div>`;
+ app.innerHTML=`<div class="card top"><span class=pill>${ph==='trade'?'Prekyba':`Raundas ${S.round}/${S.rounds}`}</span><span>${chI(p.ch)} ${p.name}</span><span>${ico('coins')} ${e(p.money)}</span>${p.debt?`<span class=bad>${ico('banknote')} skola ${e(p.debt)}</span>`:''}</div>
+ <div class=row><div class=col>${main}<div class="card log" id=log></div></div><div class=side><div class=card><b>Žaidėjai</b><table>${S.players.map(x=>`<tr><td>${chI(x.ch)} ${x.name}${x.bot?`<br><small>${x.pers}</small>`:''}<td>${x.items.length} d.<td>${money(x)}${x.debt?`<br><small class=bad>skola ${e(x.debt)}</small>`:''}</tr>`).join('')}</table></div>${loanPanel(p)}${mkPanel()}${colPanel(p)}</div></div>`;
  logR();bind();upd()}
 const logR=()=>{const l=$('#log');if(l)l.innerHTML=S.log.slice(0,25).map(t=>`<div>${t}</div>`).join('')};
 
 function bind(){
  const on=(s,f)=>{const x=$(s);if(x)x.onclick=f},bidAct=add=>{if(Date.now()<lockUntil)return;lockUntil=Date.now()+700;act({t:'BID',add,expect:S.au.price});upd()};
  on('[data-buy]',()=>act({t:'HINT'}));
+ document.querySelectorAll('[data-loan]').forEach(b=>b.onclick=()=>act({t:'LOAN',amt:+b.dataset.loan}));
+ document.querySelectorAll('[data-repay]').forEach(b=>b.onclick=()=>act({t:'REPAY',amt:+b.dataset.repay}));
+ on('[data-repayall]',()=>act({t:'REPAY',all:true}));
  document.querySelectorAll('[data-bid]').forEach(b=>b.onclick=()=>bidAct(+b.dataset.bid));
  const cb=$('#cb'),custom=()=>{const v=Math.floor(+cb.value);if(v>0){bidAct(v);cb.value=''}};
  on('#cbb',custom);if(cb)cb.onkeydown=ev=>{if(ev.key==='Enter')custom()};
