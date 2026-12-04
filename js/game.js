@@ -6,7 +6,8 @@ export const setSeed=s=>seed=s;
 export const R=()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 export const pick=a=>a[Math.floor(R()*a.length)];
 export const total=a=>a.reduce((s,i)=>s+i.v,0);
-export function makeBags(n){return Array.from({length:n},()=>({lvl:1,items:Array.from({length:2+Math.floor(R()*3)},()=>pick(ITEMS))}))}
+let uid=0; // unikalus daikto numeris (prekybai tarp žaidėjų)
+export function makeBags(n){return Array.from({length:n},()=>({items:Array.from({length:2+Math.floor(R()*3)},()=>({...pick(ITEMS),u:++uid}))}))}
 // Kolekcijų bonusas: 2 daiktai +15%, 3 +40%, 4+ +80% (Kolekcionierius x1.25)
 export const MULT=n=>n>=4?.8:n==3?.4:n==2?.15:0;
 export const colInfo=(items,ch)=>CATS.map(c=>{const l=items.filter(i=>i.c===c),n=l.length,k=ch==='kol'?1.25:1;
