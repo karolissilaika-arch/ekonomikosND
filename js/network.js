@@ -1,5 +1,5 @@
 // Adapterio sąsaja: join(code), send(event,payload), on(event,cb). Įvykiai: 'state' (šeimininkas → visi), 'action' (žaidėjas → šeimininkas).
-import {SUPABASE_URL,SUPABASE_KEY} from './config.js';
+import {SUPABASE_URL,SUPABASE_KEY} from './config.js?v=6';
 class Base{constructor(){this.h={}}on(ev,cb){this.h[ev]=cb}emit(ev,p){this.h[ev]&&this.h[ev](p)}}
 // Testavimui be Supabase: veikia tarp langų toje pačioje naršyklėje
 export class BroadcastAdapter extends Base{

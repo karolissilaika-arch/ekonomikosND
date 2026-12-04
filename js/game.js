@@ -1,5 +1,5 @@
-import {ITEMS,CATS} from './data.js';
-import {ico} from './icons.js';
+import {ITEMS,CATS} from './data.js?v=6';
+import {ico} from './icons.js?v=6';
 // Atsitiktinumas su sėkla (mulberry32) – paruošta multiplayer sinchronizacijai
 let seed=Date.now();
 export const setSeed=s=>seed=s;
@@ -21,9 +21,10 @@ export function hint(b,lv){
  const best=[...b.items].sort((x,y)=>y.v-x.v)[0];return`Brangiausias daiktas: ${ico(best.i)} ${best.n} (${best.r}).`}
 export const HCOST=[0,0,40,80];
 // Botų vertinimas: įvertis su triukšmu pagal sunkumą, riba pagal asmenybę
-export const botEst=(b,d,mk={})=>b.items.reduce((s,i)=>s+i.v*(mk[i.c]||1),0)*(1+(R()*2-1)*[0,.35,.2,.08][d]);
-export const botCap=(p,est)=>est*p.pf*(R()*.2+.9);
+export const botEst=(b,d,mk={})=>b.items.reduce((s,i)=>s+i.v*(mk[i.c]||1),0)*(1+(R()*2-1)*[0,.45,.3,.15][d]);
+// Botų riba: lengvi botai permoka (didesnis koeficientas ir triukšmas), sunkūs atsargesni ir tikslesni
+export const botCap=(p,est,d=2)=>est*p.pf*[0,1,.88,.8][d]*(R()*.2+.9);
 // Prekyba: botas priima, jei jo nauda viršija slenkstį
-export function botAccepts(bot,give,get,money,d,mk){// give: daiktas, kurį botas gauna; get: jo atiduodamas; money: kiek bot gauna
+export function botAccepts(bot,give,get,money,d,mk,bonus=0){// give: daiktas, kurį botas gauna; get: jo atiduodamas; money: kiek bot gauna
  const before=worth(bot.items,bot.ch,mk),it=bot.items.filter(x=>x!==get);if(give)it.push(give);
- return worth(it,bot.ch,mk)-before+money>[0,-10,10,30][d]&&bot.money+money>=0}
+ return worth(it,bot.ch,mk)-before+money+bonus>[0,-10,10,30][d]&&bot.money+money>=0}
