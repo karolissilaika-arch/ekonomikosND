@@ -9,7 +9,7 @@ const CE={Knygos:'book-open',Sportas:'volleyball',Technologijos:'cpu',Maistas:'u
 const MC=['#d4a017','#8f979e','#b8733a'];
 const NAMES=['Jonas','Ona','Petras','Rūta','Tomas','Gabija','Lukas'];
 const MY=sessionStorage.mid||(sessionStorage.mid=Math.random().toString(36).slice(2,8)); // išlieka perkrovus puslapį
-let S,net,HOST=false,BAG,EST=[],timer,pt=0,K='',lockUntil=0,lastPrice=-1,oid=0,TS={};
+let LAST=Date.now(),CDEND=0,TLEND=0,S,net,HOST=false,BAG,EST=[],timer,pt=0,K='',lockUntil=0,lastPrice=-1,oid=0,TS={};
 const me=()=>S.players.find(p=>p.id===MY),byId=id=>S.players.find(p=>p.id===id);
 const log=t=>{S.log.unshift(t);S.log.length=Math.min(S.log.length,40)};
 const chI=id=>ico(CHARS.find(c=>c.id===id).ic);
@@ -32,6 +32,10 @@ async function enter(inf,host,code){
  try{await net.join(code)}catch(x){app.innerHTML=`<div class="card bad">Nepavyko prisijungti prie Supabase (${x.message}). Patikrink js/config.js. <button onclick=location.reload()>Atgal</button></div>`;return}
  net.on('action',a=>HOST&&hostAction(a));net.on('state',st=>!HOST&&recv(st));
  setInterval(upd,250);
+ const wl=()=>{try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(x){}}; // ekranas neužgęsta žaidžiant
+ wl();document.addEventListener('visibilitychange',()=>{if(document.hidden||!S)return;wl();
+  if(HOST){if(S.phase==='auction'&&S.au)tick();commit()}else net.send('action',{t:'SYNC',id:MY})});
+ const w=document.createElement('div');w.id='warn';w.style.cssText='position:fixed;top:0;left:0;right:0;background:#c93c3c;color:#fff;text-align:center;padding:6px;display:none;z-index:9';w.textContent='Nėra ryšio su šeimininku… laukiama';document.body.append(w);
  if(host){S={phase:'lobby',code,cfg:{bots:3,diff:2,rounds:15,bg:1000},log:[],players:[{id:MY,name:inf.name,ch:inf.ch,bot:false}]};commit()}
  else{net.send('action',{t:'JOIN',id:MY,name:inf.name,ch:inf.ch});
   setTimeout(()=>{if(!S)app.innerHTML='<div class="card bad">Kambarys nerastas arba šeimininkas neatsako. <button onclick=location.reload()>Atgal</button></div>'},6000)}}
@@ -40,13 +44,14 @@ async function enter(inf,host,code){
 function pub(){return{...S,au:S.au&&{price:S.au.price,leader:S.au.leader,left:Math.max(0,S.au.end-Date.now())}}} // be slaptų laukų
 function track(){if(S.au&&S.au.price!==lastPrice){lastPrice=S.au.price;lockUntil=Date.now()+700}} // atšaldymas po kiekvieno pasiūlymo
 function commit(){track();if(!pt)pt=setTimeout(()=>{pt=0;net.send('state',pub())},120);refresh()} // šeimininkas: siunčia (sujungia dažnus pakeitimus)
-function recv(st){S=st;if(S.au)S.au.end=Date.now()+S.au.left;track();refresh()}
+function recv(st){LAST=Date.now();S=st;if(S.au)S.au.end=Date.now()+S.au.left;track();refresh()}
 const key=()=>JSON.stringify([S.phase,S.round,S.lv&&S.lv[MY],S.htxt&&S.htxt.length,S.offers,S.ready,!!S.rev,S.players.map(p=>[p.id,p.money,p.items&&p.items.length])]);
 function refresh(){const k=key();if(k!==K){K=k;render()}else{logR();upd()}} // perpiešia tik pasikeitus fazei/inventoriui (kad neprarastum įvesties)
 
 /* ================= ŠEIMININKO LOGIKA ================= */
 function hostAction(a){
  const p=byId(a.id);
+ if(a.t==='SYNC')return commit(); // žaidėjas grįžo į puslapį – išsiunčiam šviežią būseną
  if(a.t==='JOIN'){if(S.phase==='lobby'&&!p&&S.players.length<8)S.players.push({id:a.id,name:a.name,ch:a.ch,bot:false});return commit()}
  if(!p||p.bot)return;
  if(a.t==='BID'&&S.phase==='auction'&&S.au&&a.expect===S.au.price&&a.add>0)bid(p,S.au.price+a.add); // expect: pasiūlymas galioja tik jei kaina nepasikeitė
@@ -77,14 +82,14 @@ function tick(){
  commit()}
 function resolve(){clearInterval(timer);const a=S.au,t=G.total(BAG.items);
  if(a.leader){const w=byId(a.leader);w.money-=a.price;w.items.push(...BAG.items);w.won++;w.over=Math.max(w.over,a.price-t);log(`${w.name} laimėjo kuprinę už ${e(a.price)}`)}
- S.rev={items:BAG.items,w:a.leader,price:a.price};S.phase='reveal';S.cd=7;S.au=null;commit();
- timer=setInterval(()=>{if(--S.cd<=0){clearInterval(timer);roundEnd()}else commit()},1000)}
+ S.rev={items:BAG.items,w:a.leader,price:a.price};S.phase='reveal';S.cd=7;CDEND=Date.now()+7000;S.au=null;commit();
+ timer=setInterval(()=>{S.cd=Math.max(0,Math.ceil((CDEND-Date.now())/1000));if(Date.now()>=CDEND){clearInterval(timer);roundEnd()}else commit()},1000)}
 function roundEnd(){
  S.players.forEach(p=>{if(p.ch==='ban'){const i=Math.round(p.money*.05);p.money+=i;if(!p.bot)log(`${ico('landmark')} ${p.name}: palūkanos +${i} €`)}});
  nextRound()}
 function startTrade(){
- S.phase='trade';S.offers=[];S.ready=[];S.tl=90;S.rev=null;log(`${ico('handshake')} Aukcionai baigti. Prekyba!`);
- clearInterval(timer);timer=setInterval(()=>{--S.tl<=0?finish():commit()},1000);commit()}
+ S.phase='trade';S.offers=[];S.ready=[];S.tl=90;TLEND=Date.now()+90000;S.rev=null;log(`${ico('handshake')} Aukcionai baigti. Prekyba!`);
+ clearInterval(timer);timer=setInterval(()=>{S.tl=Math.max(0,Math.ceil((TLEND-Date.now())/1000));Date.now()>=TLEND?finish():commit()},1000);commit()}
 function offer(p,a){
  const to=byId(a.to),m=Math.round(+a.m||0),give=a.give?p.items.find(i=>i.u===a.give):null,get=a.get?(to&&to.items.find(i=>i.u===a.get)):null;
  if(!to||to===p||(!give&&!get)||(a.give&&!give)||(a.get&&!get)||m>p.money||-m>to.money){log(`${p.name}: neteisingas pasiūlymas`);return commit()}
@@ -177,7 +182,7 @@ function bind(){
  on('#ed',()=>act({t:'READY'}))}
 
 function upd(){ // lengvi atnaujinimai be perpiešimo: laikmatis, kaina, mygtukų užrakinimas
- if(!S)return;const g=id=>document.getElementById(id);
+ if(!S)return;const wn=document.getElementById('warn');if(wn)wn.style.display=!HOST&&['auction','reveal','trade'].includes(S.phase)&&Date.now()-LAST>5000?'block':'none';const g=id=>document.getElementById(id);
  if(S.phase==='auction'&&S.au&&g('pr')){const p=me(),left=Math.max(0,S.au.end-Date.now()),lk=Date.now()<lockUntil;
   g('pr').textContent=e(S.au.price);g('ld').textContent=S.au.leader?byId(S.au.leader).name:'—';g('tm').textContent=Math.ceil(left/1000);g('bar').style.width=Math.min(100,left/80)+'%';
   document.querySelectorAll('[data-bid]').forEach(b=>b.disabled=lk||S.au.price+ +b.dataset.bid>p.money);
